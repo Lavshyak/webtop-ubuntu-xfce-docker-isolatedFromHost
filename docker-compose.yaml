@@ -1,0 +1,142 @@
+services:
+  webtop:
+    image: lscr.io/linuxserver/webtop:ubuntu-xfce
+    container_name: webtop-hgf-ai
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./webtop-hgf-ai/config:/config
+      - ./webtop-hgf-ai/mnt/shared:/mnt/shared
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\src:/mnt/hgf/src
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\public:/mnt/hgf/public
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\.eslintignore:/mnt/hgf/.eslintignore
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\.gitignore:/mnt/hgf/.gitignore
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\CONTRIBUTING.md:/mnt/hgf/CONTRIBUTING.md
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\eslint.config.js:/mnt/hgf/eslint.config.js
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\index.html:/mnt/hgf/index.html
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\kubb.config.ts:/mnt/hgf/kubb.config.ts
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\LICENSE:/mnt/hgf/LICENSE
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\moments.txt:/mnt/hgf/moments.txt
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\package-lock.json:/mnt/hgf/package-lock.json
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\package.json:/mnt/hgf/package.json
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\README.md:/mnt/hgf/README.md
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.app.json:/mnt/hgf/tsconfig.app.json
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.json:/mnt/hgf/tsconfig.json
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.node.json:/mnt/hgf/tsconfig.node.json
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\vite.config.ts:/mnt/hgf/vite.config.ts
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS.md:/mnt/hgf/AGENTS.md
+      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS_MEMORY.md:/mnt/hgf/AGENTS_MEMORY.md
+    ports:
+      - "127.0.0.1:3002:3002" 
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3001:3001"
+    shm_size: "1gb"
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - MKNOD
+    security_opt:
+      - no-new-privileges:true
+
+    #https://localhost:3001/
+    networks:
+      webtop_net:
+        ipv4_address: 172.30.10.3
+      egress_net:
+        ipv4_address: 172.30.20.3
+
+    # depends_on:
+    #   - proxy
+
+  proxy:
+    image: ubuntu/squid:latest
+    container_name: webtop-proxy
+
+    volumes:
+      - ./squid/squid.conf:/etc/squid/squid.conf:ro
+
+    networks:
+      webtop_net:
+        ipv4_address: 172.30.10.2
+      egress_net:
+        ipv4_address: 172.30.20.2
+
+    dns:
+      - 1.1.1.1
+      - 9.9.9.9
+
+    security_opt:
+      - no-new-privileges:true
+
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: webtop-nginx
+
+    ports:
+      - "127.0.0.1:3001:3001"
+
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      #- ./nginx/certs:/etc/nginx/certs:ro
+
+    networks:
+      - webtop_net
+
+    depends_on:
+      - webtop
+
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: webtop-caddy
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      #- caddy_data:/data
+      #- caddy_config:/config
+
+    networks:
+      - webtop_net
+
+    depends_on:
+      - webtop
+
+    restart: unless-stopped
+
+volumes:
+  webtop_config:
+
+networks:
+  # Webtop физически не имеет прямого выхода в интернет
+  webtop_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+  # Только прокси имеет доступ к внешней сети
+  egress_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24

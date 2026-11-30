@@ -1,0 +1,8 @@
+localhost:3000 {
+    reverse_proxy https://172.30.10.3:3000 {
+        transport http {
+            tls
+            tls_insecure_skip_verify
+        }
+    }
+}
