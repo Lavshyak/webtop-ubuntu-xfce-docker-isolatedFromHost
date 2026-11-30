@@ -6,6 +6,15 @@ services:
       - PUID=1000
       - PGID=1000
       - TZ=Etc/UTC
+      # У webtop НЕТ прямого выхода в интернет (сеть webtop_net помечена internal:true).
+      # Единственный путь наружу — squid-прокси. Приложения, уважающие переменные
+      # окружения proxy (curl/wget/apt/большинство GTK-приложений), пойдут через него.
+      - HTTP_PROXY=http://172.30.10.2:3128
+      - HTTPS_PROXY=http://172.30.10.2:3128
+      - http_proxy=http://172.30.10.2:3128
+      - https_proxy=http://172.30.10.2:3128
+      - NO_PROXY=localhost,127.0.0.1,172.30.10.0/24
+      - no_proxy=localhost,127.0.0.1,172.30.10.0/24
     volumes:
       - ./webtop-hgf-ai/config:/config
       - ./webtop-hgf-ai/mnt/shared:/mnt/shared
@@ -28,10 +37,8 @@ services:
       - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\vite.config.ts:/mnt/hgf/vite.config.ts
       - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS.md:/mnt/hgf/AGENTS.md
       - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS_MEMORY.md:/mnt/hgf/AGENTS_MEMORY.md
-    ports:
-      - "127.0.0.1:3002:3002" 
-      - "127.0.0.1:3000:3000"
-      - "127.0.0.1:3001:3001"
+    # Порты наружу НЕ публикуем: хост общается с webtop ТОЛЬКО через reverse-proxy.
+    # (Публикация портов на internal-сети всё равно не работает без внешней сети.)
     shm_size: "1gb"
     restart: unless-stopped
     cap_drop:
@@ -47,15 +54,13 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    #https://localhost:3001/
     networks:
+      # Единственная сеть. internal:true => нет ни прямого интернета, ни доступа к хосту.
       webtop_net:
         ipv4_address: 172.30.10.3
-      egress_net:
-        ipv4_address: 172.30.20.3
 
-    # depends_on:
-    #   - proxy
+    depends_on:
+      - proxy
 
   proxy:
     image: ubuntu/squid:latest
@@ -65,6 +70,8 @@ services:
       - ./squid/squid.conf:/etc/squid/squid.conf:ro
 
     networks:
+      # webtop_net — единственный потребитель прокси (внутренняя сеть),
+      # egress_net — реальный выход в интернет.
       webtop_net:
         ipv4_address: 172.30.10.2
       egress_net:
@@ -83,25 +90,7 @@ services:
 
     restart: unless-stopped
 
-  nginx:
-    image: nginx:alpine
-    container_name: webtop-nginx
-
-    ports:
-      - "127.0.0.1:3001:3001"
-
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      #- ./nginx/certs:/etc/nginx/certs:ro
-
-    networks:
-      - webtop_net
-
-    depends_on:
-      - webtop
-
-    restart: unless-stopped
-
+  # Reverse-proxy №1 (HTTP через Caddy). Точка входа хоста на webtop.
   caddy:
     image: caddy:2-alpine
     container_name: webtop-caddy
@@ -115,7 +104,34 @@ services:
       #- caddy_config:/config
 
     networks:
-      - webtop_net
+      # edge_net (НЕ internal) обязан быть первым: именно он делает
+      # опубликованный порт доступным с хоста.
+      edge_net:
+        ipv4_address: 172.30.30.3
+      # webtop_net — чтобы достучаться до webtop.
+      webtop_net:
+
+    depends_on:
+      - webtop
+
+    restart: unless-stopped
+
+  # Reverse-proxy №2 (HTTP через nginx). Альтернативная точка входа на порту 3001.
+  nginx:
+    image: nginx:alpine
+    container_name: webtop-nginx
+
+    ports:
+      - "127.0.0.1:3001:3001"
+
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      #- ./nginx/certs:/etc/nginx/certs:ro
+
+    networks:
+      edge_net:
+        ipv4_address: 172.30.30.4
+      webtop_net:
 
     depends_on:
       - webtop
@@ -126,7 +142,7 @@ volumes:
   webtop_config:
 
 networks:
-  # Webtop физически не имеет прямого выхода в интернет
+  # Webtop физически не имеет прямого выхода в интернет и не видит хост.
   webtop_net:
     driver: bridge
     internal: true
@@ -134,9 +150,16 @@ networks:
       config:
         - subnet: 172.30.10.0/24
 
-  # Только прокси имеет доступ к внешней сети
+  # Только прокси имеет доступ к внешней сети.
   egress_net:
     driver: bridge
     ipam:
       config:
         - subnet: 172.30.20.0/24
+
+  # Сеть для reverse-proxy, из которой работает публикация портов на хост.
+  edge_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.30.0/24

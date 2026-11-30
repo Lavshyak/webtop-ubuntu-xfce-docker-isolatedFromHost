@@ -1,8 +1,8 @@
-localhost:3000 {
-    reverse_proxy https://172.30.10.3:3000 {
-        transport http {
-            tls
-            tls_insecure_skip_verify
-        }
-    }
+# Адрес ":3000" (без хоста) слушает порт 3000 на всех интерфейсах, обслуживает HTTP
+# без авто-HTTPS и совпадает с ЛЮБЫМ Host (localhost, 127.0.0.1, ...).
+# localhost/127.0.0.1 остаются "secure context" в браузере, поэтому WebCodecs в Selkies работает.
+# upstream — plain HTTP порт 3000 (схема и порт должны совпадать с реальным бэкендом!).
+# Caddy сам корректно проксирует WebSocket-апгрейды (в т.ч. /api/websockets).
+:3000 {
+	reverse_proxy webtop:3000
 }
