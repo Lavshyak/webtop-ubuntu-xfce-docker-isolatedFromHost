@@ -1,0 +1,23 @@
+mountings: 
+  - webtop:
+    - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\:
+      to: '/mnt/hgf/'
+      exclude:
+        - .git
+        - .idea
+        - .vscode
+        - node_modules
+        - dist
+      exclude_to:
+        volume: trash
+        subpath: /mnt/hgf/
+    - C:\CodeProjects\Startup\HistoryGraph\HistoryGraphBackend\:
+      to: '/mnt/hgb/'
+      exclude:
+        - .git
+        - .idea
+        - .vscode
+        - artifacts
+      exclude_to:
+        volume: trash
+        subpath: /mnt/hgb/

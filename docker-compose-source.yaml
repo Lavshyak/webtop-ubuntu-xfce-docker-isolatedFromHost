@@ -18,27 +18,6 @@ services:
     volumes:
       - ./webtop-hgf-ai/config:/config
       - ./webtop-hgf-ai/mnt/shared:/mnt/shared
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\src:/mnt/hgf/src
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\public:/mnt/hgf/public
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\.eslintignore:/mnt/hgf/.eslintignore
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\.gitignore:/mnt/hgf/.gitignore
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\CONTRIBUTING.md:/mnt/hgf/CONTRIBUTING.md
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\eslint.config.js:/mnt/hgf/eslint.config.js
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\index.html:/mnt/hgf/index.html
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\kubb.config.ts:/mnt/hgf/kubb.config.ts
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\LICENSE:/mnt/hgf/LICENSE
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\moments.txt:/mnt/hgf/moments.txt
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\package-lock.json:/mnt/hgf/package-lock.json
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\package.json:/mnt/hgf/package.json
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\README.md:/mnt/hgf/README.md
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.app.json:/mnt/hgf/tsconfig.app.json
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.json:/mnt/hgf/tsconfig.json
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\tsconfig.node.json:/mnt/hgf/tsconfig.node.json
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\vite.config.ts:/mnt/hgf/vite.config.ts
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS.md:/mnt/hgf/AGENTS.md
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS_MEMORY.md:/mnt/hgf/AGENTS_MEMORY.md
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\AGENTS_webtop.md:/mnt/hgf/AGENTS_webtop.md
-      - C:\CodeProjects\Startup\HistoryGraph\history-graph-frontend\opencode.json:/mnt/hgf/opencode.json
     # Порты наружу НЕ публикуем: хост общается с webtop ТОЛЬКО через reverse-proxy.
     # (Публикация портов на internal-сети всё равно не работает без внешней сети.)
     shm_size: "1gb"
