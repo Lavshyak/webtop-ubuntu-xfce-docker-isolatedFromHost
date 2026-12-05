@@ -13,7 +13,7 @@ http://localhost:3000/
 
 Второй момент: контейнер `webtop` — «живой» (в него ставятся пакеты, настраивается окружение), поэтому его не поднимают заново из базового образа, а **сначала коммитят** в собственный образ, и уже из него пересоздают с новым compose.
 
-- `webtop-snapshot.ps1` — `docker commit` контейнера в образ `webtop-hgf-ai:<tag>` (+ `latest`), пишет `docker-compose.override.yaml` (подменяет образ сервиса `webtop` на снимок) и пересоздаёт контейнер через `docker compose up -d --force-recreate`.
+- `webtop-snapshot.ps1` — `docker commit` контейнера в образ `webtop-hgf-ai:<tag>` (+ `latest`), пишет `docker-compose.override.yaml` (подменяет образ сервиса `webtop` на снимок) и пересоздаёт контейнер через `docker compose up -d --force-recreate`. Перед этим он **сам создаёт недостающие каталоги внутри томов** (для `volume.subpath`), потому что Docker требует, чтобы путь уже существовал в томе — руками эти пути создавать не нужно.
 - `rebuild-webtop.ps1` — обёртка: сначала `make-docker-compose.ps1`, потом `webtop-snapshot.ps1`.
 - `rebuild-webtop.bat` — то же самое, но запускается двойным кликом/из cmd (`pwsh`, с фолбэком на `powershell`).
 

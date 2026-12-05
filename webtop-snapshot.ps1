@@ -76,6 +76,63 @@ function Invoke-Docker {
     }
 }
 
+# Docker требует, чтобы путь в volume.subpath УЖЕ существовал в томе. Но по задумке
+# эти каталоги создавать руками не нужно — создаём их сами одноразовым контейнером.
+function Initialize-VolumeSubpaths {
+    param([Parameter(Mandatory)][string[]]$ComposeFiles)
+
+    # 1) собираем пары: ключ тома -> список нужных subpath
+    $pairs = [ordered]@{}
+    $curSource = $null
+    foreach ($f in $ComposeFiles) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        foreach ($line in (Get-Content -LiteralPath $f -Encoding utf8)) {
+            if ($line -match '^\s*source:\s*(?<s>\S+)\s*$') {
+                $curSource = $Matches['s']
+            }
+            elseif ($curSource -and $curSource -match '^[A-Za-z0-9_.-]+$' -and $line -match '^\s*subpath:\s*(?<p>\S+)\s*$') {
+                if (-not $pairs.Contains($curSource)) {
+                    $pairs[$curSource] = [System.Collections.Generic.List[string]]::new()
+                }
+                $sub = $Matches['p']
+                if (-not $pairs[$curSource].Contains($sub)) { $pairs[$curSource].Add($sub) }
+            }
+        }
+    }
+    if ($pairs.Count -eq 0) { return }
+
+    # 2) узнаём реальные имена томов (compose добавляет префикс проекта).
+    #    Берём нормализованный вывод `docker compose config` (YAML без комментариев),
+    #    чтобы не ловить проблему JSON с ключами, различающимися регистром.
+    $nameMap = @{}
+    $composeArgs = @('compose')
+    foreach ($f in $ComposeFiles) { $composeArgs += @('-f', $f) }
+    $composeArgs += @('config')
+    $yaml = (& docker @composeArgs 2>$null | Out-String)
+
+    if ($LASTEXITCODE -eq 0 -and $yaml) {
+        $inVolumes = $false
+        $curKey = $null
+        foreach ($line in ($yaml -split "`r?`n")) {
+            if ($line -match '^volumes:\s*$') { $inVolumes = $true; $curKey = $null; continue }
+            if ($inVolumes -and $line -match '^[^\s#]') { $inVolumes = $false; continue }
+            if (-not $inVolumes) { continue }
+            if ($line -match '^  ([^\s:]+):\s*$') { $curKey = $Matches[1] }
+            elseif ($curKey -and $line -match '^\s+name:\s*(\S+)\s*$') { $nameMap[$curKey] = $Matches[1] }
+        }
+    }
+
+    # 3) создаём каталоги внутри томов
+    foreach ($key in $pairs.Keys) {
+        $volName = if ($nameMap.ContainsKey($key)) { $nameMap[$key] } else { $key }
+        $mp = '/vol'
+        $runArgs = @('run', '--rm', '-v', "${volName}:${mp}", 'alpine', 'mkdir', '-p')
+        foreach ($sub in $pairs[$key]) { $runArgs += ($mp + '/' + $sub.TrimStart('/')) }
+        Write-Host "Готовлю subpath'ы в томе '$volName' ..." -ForegroundColor Cyan
+        Invoke-Docker -Arguments $runArgs
+    }
+}
+
 # --- проверки ----------------------------------------------------------------
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -136,7 +193,8 @@ if ($NoUp) {
     return
 }
 
-# 5. пересоздаём контейнер из сохранённого образа с новым compose
+# 5. готовим subpath'ы томов и пересоздаём контейнер из сохранённого образа с новым compose
+Initialize-VolumeSubpaths -ComposeFiles @($ComposePath, $OverridePath)
 Write-Host "Пересоздаю сервис webtop из образа $imageRef ..." -ForegroundColor Cyan
 Invoke-Docker @('compose', '-f', $ComposePath, '-f', $OverridePath, 'up', '-d', '--force-recreate', 'webtop')
 
