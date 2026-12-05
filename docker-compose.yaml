@@ -1,0 +1,194 @@
+services:
+  webtop:
+    image: lscr.io/linuxserver/webtop:ubuntu-xfce
+    container_name: webtop-hgf-ai
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+      # У webtop НЕТ прямого выхода в интернет (сеть webtop_net помечена internal:true).
+      # Единственный путь наружу — squid-прокси. Приложения, уважающие переменные
+      # окружения proxy (curl/wget/apt/большинство GTK-приложений), пойдут через него.
+      - HTTP_PROXY=http://172.30.10.2:3128
+      - HTTPS_PROXY=http://172.30.10.2:3128
+      - http_proxy=http://172.30.10.2:3128
+      - https_proxy=http://172.30.10.2:3128
+      - NO_PROXY=localhost,127.0.0.1,172.30.10.0/24
+      - no_proxy=localhost,127.0.0.1,172.30.10.0/24
+    volumes:
+      - 'C:/CodeProjects/Startup/HistoryGraph/history-graph-frontend/:/mnt/hgf/'
+      - type: volume
+        source: trash
+        target: /mnt/hgf/.git
+        volume:
+          subpath: mnt/hgf/.git
+      - type: volume
+        source: trash
+        target: /mnt/hgf/.idea
+        volume:
+          subpath: mnt/hgf/.idea
+      - type: volume
+        source: trash
+        target: /mnt/hgf/.vscode
+        volume:
+          subpath: mnt/hgf/.vscode
+      - type: volume
+        source: trash
+        target: /mnt/hgf/node_modules
+        volume:
+          subpath: mnt/hgf/node_modules
+      - type: volume
+        source: trash
+        target: /mnt/hgf/dist
+        volume:
+          subpath: mnt/hgf/dist
+      - 'C:/CodeProjects/Startup/HistoryGraph/HistoryGraphBackend/:/mnt/hgb/'
+      - type: volume
+        source: trash
+        target: /mnt/hgb/.git
+        volume:
+          subpath: mnt/hgb/.git
+      - type: volume
+        source: trash
+        target: /mnt/hgb/.idea
+        volume:
+          subpath: mnt/hgb/.idea
+      - type: volume
+        source: trash
+        target: /mnt/hgb/.vscode
+        volume:
+          subpath: mnt/hgb/.vscode
+      - type: volume
+        source: trash
+        target: /mnt/hgb/artifacts
+        volume:
+          subpath: mnt/hgb/artifacts
+      - ./webtop-hgf-ai/config:/config
+      - ./webtop-hgf-ai/mnt/shared:/mnt/shared
+    # Порты наружу НЕ публикуем: хост общается с webtop ТОЛЬКО через reverse-proxy.
+    # (Публикация портов на internal-сети всё равно не работает без внешней сети.)
+    shm_size: "1gb"
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - MKNOD
+    security_opt:
+      - no-new-privileges:false
+
+    networks:
+      # Единственная сеть. internal:true => нет ни прямого интернета, ни доступа к хосту.
+      webtop_net:
+        ipv4_address: 172.30.10.3
+
+    depends_on:
+      - proxy
+
+  proxy:
+    image: ubuntu/squid:latest
+    container_name: webtop-proxy
+
+    volumes:
+      - ./squid/squid.conf:/etc/squid/squid.conf:ro
+
+    networks:
+      # webtop_net — единственный потребитель прокси (внутренняя сеть),
+      # egress_net — реальный выход в интернет.
+      webtop_net:
+        ipv4_address: 172.30.10.2
+      egress_net:
+        ipv4_address: 172.30.20.2
+
+    dns:
+      - 1.1.1.1
+      - 9.9.9.9
+
+    security_opt:
+      - no-new-privileges:true
+
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+
+    restart: unless-stopped
+
+  # Reverse-proxy №1 (HTTP через Caddy). Точка входа хоста на webtop.
+  caddy:
+    image: caddy:2-alpine
+    container_name: webtop-caddy
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      #- caddy_data:/data
+      #- caddy_config:/config
+
+    networks:
+      # edge_net (НЕ internal) обязан быть первым: именно он делает
+      # опубликованный порт доступным с хоста.
+      edge_net:
+        ipv4_address: 172.30.30.3
+      # webtop_net — чтобы достучаться до webtop.
+      webtop_net:
+
+    depends_on:
+      - webtop
+
+    restart: unless-stopped
+
+  # Reverse-proxy №2 (HTTP через nginx). Альтернативная точка входа на порту 3001.
+  # nginx:
+  #   image: nginx:alpine
+  #   container_name: webtop-nginx
+
+  #   ports:
+  #     - "127.0.0.1:3001:3001"
+
+  #   volumes:
+  #     - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+  #     #- ./nginx/certs:/etc/nginx/certs:ro
+
+  #   networks:
+  #     edge_net:
+  #       ipv4_address: 172.30.30.4
+  #     webtop_net:
+
+  #   depends_on:
+  #     - webtop
+
+  #   restart: unless-stopped
+
+volumes:
+  trash:
+  webtop_config:
+
+networks:
+  # Webtop физически не имеет прямого выхода в интернет и не видит хост.
+  webtop_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+  # Только прокси имеет доступ к внешней сети.
+  egress_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
+
+  # Сеть для reverse-proxy, из которой работает публикация портов на хост.
+  edge_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.30.0/24
