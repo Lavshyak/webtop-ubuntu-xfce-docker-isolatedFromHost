@@ -76,12 +76,20 @@ function Invoke-Docker {
     }
 }
 
+# Оборачивает аргумент в одинарные кавычки для передачи в sh -c.
+function ConvertTo-ShQuoted {
+    param([string]$Value)
+    return "'" + $Value.Replace("'", "'\''") + "'"
+}
+
 # Docker требует, чтобы путь в volume.subpath УЖЕ существовал в томе. Но по задумке
-# эти каталоги создавать руками не нужно — создаём их сами одноразовым контейнером.
+# эти пути создавать руками не нужно — создаём их сами одноразовым контейнером:
+# каталоги через mkdir -p, файлы через touch (см. признак trailing slash).
 function Initialize-VolumeSubpaths {
     param([Parameter(Mandatory)][string[]]$ComposeFiles)
 
-    # 1) собираем пары: ключ тома -> список нужных subpath
+    # 1) собираем пары: ключ тома -> список нужных subpath (с признаком каталог/файл).
+    #    trailing slash в subpath означает каталог (см. make-docker-compose.ps1).
     $pairs = [ordered]@{}
     $curSource = $null
     foreach ($f in $ComposeFiles) {
@@ -91,11 +99,15 @@ function Initialize-VolumeSubpaths {
                 $curSource = $Matches['s']
             }
             elseif ($curSource -and $curSource -match '^[A-Za-z0-9_.-]+$' -and $line -match '^\s*subpath:\s*(?<p>\S+)\s*$') {
-                if (-not $pairs.Contains($curSource)) {
-                    $pairs[$curSource] = [System.Collections.Generic.List[string]]::new()
-                }
                 $sub = $Matches['p']
-                if (-not $pairs[$curSource].Contains($sub)) { $pairs[$curSource].Add($sub) }
+                if (-not $pairs.Contains($curSource)) {
+                    $pairs[$curSource] = [System.Collections.Generic.List[object]]::new()
+                }
+                $known = $false
+                foreach ($e in $pairs[$curSource]) { if ($e.sub -eq $sub) { $known = $true; break } }
+                if (-not $known) {
+                    $pairs[$curSource].Add([pscustomobject]@{ sub = $sub; isDir = $sub.EndsWith('/') })
+                }
             }
         }
     }
@@ -122,14 +134,43 @@ function Initialize-VolumeSubpaths {
         }
     }
 
-    # 3) создаём каталоги внутри томов
+    # 3) готовим содержимое томов: каталоги -> mkdir -p, файлы -> touch
     foreach ($key in $pairs.Keys) {
         $volName = if ($nameMap.ContainsKey($key)) { $nameMap[$key] } else { $key }
         $mp = '/vol'
-        $runArgs = @('run', '--rm', '-v', "${volName}:${mp}", 'alpine', 'mkdir', '-p')
-        foreach ($sub in $pairs[$key]) { $runArgs += ($mp + '/' + $sub.TrimStart('/')) }
-        Write-Host "Готовлю subpath'ы в томе '$volName' ..." -ForegroundColor Cyan
-        Invoke-Docker -Arguments $runArgs
+
+        $mkdirPaths = [System.Collections.Generic.List[string]]::new()
+        $touchPaths = [System.Collections.Generic.List[string]]::new()
+        foreach ($item in $pairs[$key]) {
+            $full = $mp + '/' + $item.sub.Trim('/')
+            if ($item.isDir) {
+                if (-not $mkdirPaths.Contains($full)) { $mkdirPaths.Add($full) }
+            }
+            else {
+                $slash  = $full.LastIndexOf('/')
+                $parent = if ($slash -gt 0) { $full.Substring(0, $slash) } else { $mp }
+                if (-not $mkdirPaths.Contains($parent)) { $mkdirPaths.Add($parent) }
+                if (-not $touchPaths.Contains($full)) { $touchPaths.Add($full) }
+            }
+        }
+
+        $ops = @()
+        # чиним неверный тип (файл на месте каталога и наоборот), чтобы не падать на остатках
+        foreach ($d in $mkdirPaths) {
+            $qd = ConvertTo-ShQuoted $d
+            $ops += "[ -f $qd ] && rm -f $qd"
+        }
+        foreach ($tp in $touchPaths) {
+            $qt = ConvertTo-ShQuoted $tp
+            $ops += "[ -d $qt ] && rm -rf $qt"
+        }
+        if ($mkdirPaths.Count -gt 0) { $ops += 'mkdir -p ' + (($mkdirPaths | ForEach-Object { ConvertTo-ShQuoted $_ }) -join ' ') }
+        if ($touchPaths.Count -gt 0) { $ops += 'touch ' + (($touchPaths | ForEach-Object { ConvertTo-ShQuoted $_ }) -join ' ') }
+        if ($ops.Count -eq 0) { continue }
+
+        $script = $ops -join '; '
+        Write-Host "Готовлю содержимое тома '$volName' ..." -ForegroundColor Cyan
+        Invoke-Docker -Arguments @('run', '--rm', '-v', "${volName}:${mp}", 'alpine', 'sh', '-c', $script)
     }
 }
 

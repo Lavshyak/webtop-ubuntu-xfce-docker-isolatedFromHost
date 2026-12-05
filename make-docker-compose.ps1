@@ -204,8 +204,17 @@ foreach ($svc in $mounts.Keys) {
 
             $baseSub = if ($entry.exclude_to.subpath) { $entry.exclude_to.subpath } else { $entry.to }
             foreach ($ex in $entry.exclude) {
-                $target = $entry.to.TrimEnd('/') + '/' + $ex.TrimStart('/')
-                $sub    = $baseSub.Trim('/')     + '/' + $ex.TrimStart('/')
+                # В mountings.yaml слеш в конце означает КАТАЛОГ, без слеша — ФАЙЛ.
+                $isDir = $ex.EndsWith('/')
+                $name  = $ex.Trim().Trim('/')
+                if ([string]::IsNullOrEmpty($name)) { continue }
+
+                $target = $entry.to.TrimEnd('/') + '/' + $name
+                # trailing slash в subpath сохраняем как признак каталога: его читает
+                # webtop-snapshot.ps1, чтобы создать каталог (mkdir) или файл (touch).
+                $sub = $baseSub.Trim('/') + '/' + $name
+                if ($isDir) { $sub += '/' }
+
                 $list.Add('      - type: volume')
                 $list.Add("        source: $vol")
                 $list.Add("        target: $target")

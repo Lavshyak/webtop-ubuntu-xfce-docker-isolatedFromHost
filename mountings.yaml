@@ -8,11 +8,11 @@ mountings:
       to: '/mnt/hgf/'
       # директории/файлы, которые должны быть вмаунчены из другого места
       exclude:
-        - .git
-        - .idea
-        - .vscode
-        - node_modules
-        - dist
+        - .git/
+        - .idea/
+        - .vscode/
+        - node_modules/
+        - dist/
       # откуда должны быть вмаунчены
       exclude_to:
         volume: trash
@@ -20,10 +20,13 @@ mountings:
     C:\CodeProjects\Startup\HistoryGraph\HistoryGraphBackend\:
       to: '/mnt/hgb/'
       exclude:
-        - .git
-        - .idea
-        - .vscode
-        - artifacts
+        - .git/
+        - .idea/
+        - .vscode/
+        #директория
+        - artifacts/
+        #файл
+        - HistoryGraphBackend.sln.DotSettings.user
       exclude_to:
         volume: trash
         subpath: /mnt/hgb/
