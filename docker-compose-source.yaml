@@ -9,10 +9,10 @@ services:
       # У webtop НЕТ прямого выхода в интернет (сеть webtop_net помечена internal:true).
       # Единственный путь наружу — squid-прокси. Приложения, уважающие переменные
       # окружения proxy (curl/wget/apt/большинство GTK-приложений), пойдут через него.
-      - HTTP_PROXY=http://172.30.10.2:3128
-      - HTTPS_PROXY=http://172.30.10.2:3128
-      - http_proxy=http://172.30.10.2:3128
-      - https_proxy=http://172.30.10.2:3128
+      - HTTP_PROXY=http://webtop-proxy:3128
+      - HTTPS_PROXY=http://webtop-proxy:3128
+      - http_proxy=http://webtop-proxy:3128
+      - https_proxy=http://webtop-proxy:3128
       - NO_PROXY=localhost,127.0.0.1,172.30.10.0/24
       - no_proxy=localhost,127.0.0.1,172.30.10.0/24
     volumes:
@@ -38,7 +38,7 @@ services:
     networks:
       # Единственная сеть. internal:true => нет ни прямого интернета, ни доступа к хосту.
       webtop_net:
-        ipv4_address: 172.30.10.3
+        #ipv4_address: 172.30.10.3
 
     depends_on:
       - proxy
@@ -54,9 +54,9 @@ services:
       # webtop_net — единственный потребитель прокси (внутренняя сеть),
       # egress_net — реальный выход в интернет.
       webtop_net:
-        ipv4_address: 172.30.10.2
+        #ipv4_address: 172.30.10.2
       egress_net:
-        ipv4_address: 172.30.20.2
+        #ipv4_address: 172.30.20.2
 
     dns:
       - 1.1.1.1
@@ -88,9 +88,13 @@ services:
       # edge_net (НЕ internal) обязан быть первым: именно он делает
       # опубликованный порт доступным с хоста.
       edge_net:
-        ipv4_address: 172.30.30.3
+        #ipv4_address: 172.30.30.3
       # webtop_net — чтобы достучаться до webtop.
+      # Статический IP обязателен: без него Docker может динамически выдать caddy
+      # адрес прокси (172.30.10.2), и старт webtop-proxy упадёт с
+      # "failed to set up container networking: Address already in use".
       webtop_net:
+        #ipv4_address: 172.30.10.4
 
     depends_on:
       - webtop
