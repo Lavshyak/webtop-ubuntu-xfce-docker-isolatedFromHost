@@ -16,7 +16,11 @@ services:
       - NO_PROXY=localhost,127.0.0.1,172.30.10.0/24
       - no_proxy=localhost,127.0.0.1,172.30.10.0/24
     volumes:
-      - ./webtop-hgf-ai/config:/config
+      # /config — состояние webtop (настройки, установленные приложения и т.п.) живёт
+      # в именованном docker-томе webtop_config, а не в каталоге репозитория.
+      - type: volume
+        source: webtop_config
+        target: /config
       - ./webtop-hgf-ai/mnt/shared:/mnt/shared
     # Порты наружу НЕ публикуем: хост общается с webtop ТОЛЬКО через reverse-proxy.
     # (Публикация портов на internal-сети всё равно не работает без внешней сети.)
@@ -40,8 +44,8 @@ services:
       webtop_net:
         #ipv4_address: 172.30.10.3
 
-    depends_on:
-      - proxy
+    #depends_on:
+    #  - proxy
 
   proxy:
     image: ubuntu/squid:latest
@@ -96,8 +100,8 @@ services:
       webtop_net:
         #ipv4_address: 172.30.10.4
 
-    depends_on:
-      - webtop
+    #depends_on:
+    #  - webtop
 
     restart: unless-stopped
 
@@ -124,7 +128,14 @@ services:
   #   restart: unless-stopped
 
 volumes:
+  # Том с состоянием webtop (монтируется в /config). Создан вне compose
+  # (в него перенесено содержимое ./webtop-hgf-ai/config), поэтому external: true:
+  # compose его не удаляет и не пересоздаёт. name задан явно, чтобы том назывался
+  # ровно webtop_config (без префикса compose-проекта webtop_).
+  # Отсутствующий том создаёт webtop-snapshot.ps1 (Initialize-ComposeVolumes).
   webtop_config:
+    external: true
+    name: webtop_config
 
 networks:
   # Webtop физически не имеет прямого выхода в интернет и не видит хост.

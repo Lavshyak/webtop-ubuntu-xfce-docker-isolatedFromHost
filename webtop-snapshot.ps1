@@ -174,6 +174,43 @@ function Initialize-VolumeSubpaths {
     }
 }
 
+# Внешние тома (external: true) compose сам не создаёт — на чистой машине
+# `docker compose up` упал бы на отсутствующем томе. Создаём недостающие:
+# `docker volume create` идемпотентен (для существующего тома — no-op).
+function Initialize-ComposeVolumes {
+    param([Parameter(Mandatory)][string[]]$ComposeFiles)
+
+    # реальные имена томов (с учётом name/префикса проекта) берём из
+    # нормализованного вывода `docker compose config`
+    $composeArgs = @('compose')
+    foreach ($f in $ComposeFiles) { $composeArgs += @('-f', $f) }
+    $composeArgs += @('config')
+    $yaml = (& docker @composeArgs 2>$null | Out-String)
+    if ($LASTEXITCODE -ne 0 -or -not $yaml) { return }
+
+    $inVolumes = $false
+    $curKey = $null
+    $names = [ordered]@{}
+    foreach ($line in ($yaml -split "`r?`n")) {
+        if ($line -match '^volumes:\s*$') { $inVolumes = $true; $curKey = $null; continue }
+        if ($inVolumes -and $line -match '^[^\s#]') { $inVolumes = $false; $curKey = $null; continue }
+        if (-not $inVolumes) { continue }
+        if ($line -match '^  ([^\s:]+):\s*$') {
+            $curKey = $Matches[1]
+            $names[$curKey] = $curKey
+        }
+        elseif ($curKey -and $line -match '^\s+name:\s*(\S+)\s*$') {
+            $names[$curKey] = $Matches[1]
+        }
+    }
+
+    foreach ($key in $names.Keys) {
+        $volName = $names[$key]
+        Write-Host "Проверяю том '$volName' ..." -ForegroundColor Cyan
+        Invoke-Docker -Arguments @('volume', 'create', $volName) | Out-Null
+    }
+}
+
 # --- проверки ----------------------------------------------------------------
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -234,7 +271,8 @@ if ($NoUp) {
     return
 }
 
-# 5. готовим subpath'ы томов и пересоздаём контейнер из сохранённого образа с новым compose
+# 5. готовим тома/subpath'ы и пересоздаём контейнер из сохранённого образа с новым compose
+Initialize-ComposeVolumes -ComposeFiles @($ComposePath, $OverridePath)
 Initialize-VolumeSubpaths -ComposeFiles @($ComposePath, $OverridePath)
 Write-Host "Пересоздаю сервис webtop из образа $imageRef ..." -ForegroundColor Cyan
 Invoke-Docker @('compose', '-f', $ComposePath, '-f', $OverridePath, 'up', '-d', '--force-recreate', 'webtop')
